@@ -1,0 +1,64 @@
+name: Build and release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MinGW (gcc + windres)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc
+
+      - name: Compile LinkDiscovery.exe
+        shell: msys2 {0}
+        run: |
+          windres assets/app.rc --include-dir=assets -O coff -o app_res.o
+          gcc src/main.c app_res.o -o LinkDiscovery.exe \
+            -municode -mwindows -Os -s \
+            -luser32 -lgdi32 -lcomctl32 -lcomdlg32 -liphlpapi \
+            -lshell32 -ladvapi32 -lws2_32
+          ls -la LinkDiscovery.exe
+
+      - name: Work out version from tag
+        shell: pwsh
+        run: |
+          $ref = "${{ github.ref_name }}"
+          $v = if ($ref -match '^v(\d+\.\d+(\.\d+)?)') { $Matches[1] } else { "0.0.0" }
+          echo "APPVER=$v" >> $env:GITHUB_ENV
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc /DMyAppVersion=$env:APPVER installer\LinkDiscovery.iss
+
+      - name: Rename portable exe
+        shell: pwsh
+        run: Copy-Item LinkDiscovery.exe "dist\LinkDiscovery-$env:APPVER-portable.exe"
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+
+      - name: Upload artifacts (manual runs)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinkDiscoveryClient
+          path: dist/*

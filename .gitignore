@@ -1,0 +1,7 @@
+# build outputs
+dist/
+*.o
+*.obj
+*.res
+LinkDiscovery.exe
+installer/Output/
